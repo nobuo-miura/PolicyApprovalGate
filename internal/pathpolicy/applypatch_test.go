@@ -1,10 +1,32 @@
 package pathpolicy
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nobuo-miura/policyapprovalgate/internal/shellparse"
 )
+
+func TestClassifyPatchUsesNativeHeaderAndPathSyntax(t *testing.T) {
+	const patch = "*** Begin Patch\r\n" +
+		"  *** Add File:  'literal$file'  \r\n" +
+		"+*** Delete File: ignored.txt\r\n" +
+		"\t*** Update File: ~/old.txt\r\n" +
+		"*** Move to: renamed.txt\r\n" +
+		"@@\r\n" +
+		" *** Delete File: context.txt\r\n" +
+		"*** Delete File: removed.txt\r\n" +
+		"*** End Patch"
+	want := []Access{
+		{Path: " 'literal$file'", Op: OpWrite},
+		{Path: "./~/old.txt", Op: OpDelete},
+		{Path: "renamed.txt", Op: OpWrite},
+		{Path: "removed.txt", Op: OpDelete},
+	}
+	if got := ClassifyPatch(patch); !slices.Equal(got, want) {
+		t.Errorf("ClassifyPatch() = %+v, want %+v", got, want)
+	}
+}
 
 // classifyFirst parses a command and classifies its first simple command.
 func classifyFirst(t *testing.T, src string) []Access {
@@ -41,6 +63,26 @@ PATCH`
 				t.Errorf("Classify() = %+v, want one write of .env", got)
 			}
 		})
+	}
+}
+
+func TestClassifyShellApplyPatchRecognizesIndentedHeadersOutsideAnUpdate(t *testing.T) {
+	const src = `apply_patch <<'PATCH'
+*** Begin Patch
+   *** Add File: draft.txt
++draft
+   *** Update File: notes.txt
+@@
+   *** Add File: context.txt
++notes
+*** End Patch
+PATCH`
+	want := []Access{
+		{Path: "draft.txt", Op: OpWrite},
+		{Path: "notes.txt", Op: OpWrite},
+	}
+	if got := classifyFirst(t, src); !slices.Equal(got, want) {
+		t.Errorf("Classify() = %+v, want %+v", got, want)
 	}
 }
 
@@ -144,13 +186,30 @@ func TestClassifyPowerShellReadsApplyPatch(t *testing.T) {
 	}
 }
 
-// Only apply_patch is read this way. A command that merely prints the same text
-// is not editing anything.
+func TestClassifyShellsRecognizeApplyPatchAlias(t *testing.T) {
+	const patch = "*** Begin Patch\n*** Add File: draft.txt\n+draft\n*** End Patch"
+	want := []Access{{Path: "draft.txt", Op: OpWrite}}
+
+	t.Run("Bash", func(t *testing.T) {
+		got := classifyFirst(t, "applypatch <<'PATCH'\n"+patch+"\nPATCH")
+		if !slices.Equal(got, want) {
+			t.Errorf("Classify() = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("PowerShell", func(t *testing.T) {
+		got := ClassifyPowerShell("applypatch \"" + patch + "\"")
+		if !slices.Equal(got, want) {
+			t.Errorf("ClassifyPowerShell() = %+v, want %+v", got, want)
+		}
+	})
+}
+
+// Patch markers in an unrelated command do not represent file edits.
 func TestClassifyLeavesPatchTextAloneInOtherCommands(t *testing.T) {
 	if got := classifyFirst(t, `echo "*** Update File: .env"`); len(got) != 0 {
 		t.Errorf("Classify() = %+v, want nothing from an echo", got)
 	}
-	if isApplyPatch("applypatch") || isApplyPatch("apply-patch") {
+	if isApplyPatch("apply-patch") {
 		t.Error("a spelling Codex rejects was treated as the tool")
 	}
 	if !isApplyPatch("apply_patch") {

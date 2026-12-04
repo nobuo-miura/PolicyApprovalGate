@@ -109,7 +109,7 @@ go test ./internal/gitpush -run=FuzzCheckDoesNotPanic
 タグを付ける前に、次を確認します。タグはpushした時点で`go install …@latest`から取得できるようになり、Go module proxyに取り込まれたバージョンは取り消せません。問題があった場合は新しいタグで差し替えます。
 
 1. 対象commitに対する[CI](.github/workflows/ci.yml)が、Ubuntu、macOS、Windowsのすべてで成功している。
-2. 判定に関わる変更（コード、シェル解析の`mvdan.cc/sh`、YAMLライブラリ、Goのバージョン）を含む場合は、Claude CodeとCodexで代表的なdeny、ask、deferの挙動を確認し、READMEの確認済みホストバージョンを更新した。
+2. フックの登録、入力、判定に関わる変更（シェル解析の`mvdan.cc/sh`、YAMLライブラリ、Goのバージョンを含む）がある場合は、[実ホストでのスモークテスト](#実ホストでのスモークテスト)を行い、日英READMEの確認日とバージョンを更新した。
 3. 前回のリリース以降にマージしたPRにラベルが付いている。自動生成のrelease notesは、draft作成時点のラベルで[分類](.github/release.yml)されます。
 
 draftの作成後は、次の順で公開します。
@@ -117,3 +117,12 @@ draftの作成後は、次の順で公開します。
 1. `gh release download vX.Y.Z`でdraftのassetを取得する（draftのassetは公開URLからは取得できません）。6個のアーカイブがすべて`SHA256SUMS`と一致し、それぞれバイナリが1つだけ入っていること、手元で実行できるバイナリの`policygate version`がタグを表示することを確認する。
 2. release notesを確認し、pre-releaseにはせず手動で公開する。既定のinstallerは`/releases/latest`から取得するため、公開するまでinstaller経由では配布されません。
 3. 公開後、macOSまたはLinuxで`scripts/verify-install.sh vX.Y.Z <前回のタグ>`を、Windowsで`powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z -PinnedTag <前回のタグ>`を実行する。このcheckoutのinstallerを一時的なホームディレクトリで2回実行し、バージョン指定なしで今回のタグが、前回のタグを指定するとそのタグがインストールされることを、checksum検証と設定の作成とあわせて確認します。指定するタグを今回のタグと分けるのは、installerがバージョン指定を無視する不具合を見逃さないためです。普段使っているバイナリと設定は変更しません。
+
+### 実ホストでのスモークテスト
+
+リリース対象のバイナリをビルドし、ホストごとに使い捨てのGitリポジトリを用意します。`install-hook`の`--config`にはテスト用ポリシーの絶対パスを指定します。Claude Codeはプロジェクトローカルの既定の登録先を使い、Codexは`--path`でテストリポジトリ内の`.codex/config.toml`を指定します。Codexではテストリポジトリを信頼したうえで、`/hooks`に表示される定義を確認してtrustします。
+
+- テスト用ポリシーの`protected_paths.patterns`に拒否対象のファイルを追加します。別のファイルを`sensitive_paths.patterns`に追加し、`sensitive_paths.policy.write: ask`を設定します。監査ログも使い捨ての場所に出力します。
+- Codexでは、無害な`Bash`の操作と、通常ファイルの`apply_patch`による編集が通常の承認フローに進むことを確認します。`apply_patch`で拒否対象・確認対象をそれぞれ編集させ、どちらも拒否されてファイルが変わらないことを確認します。
+- Claude Codeでは、無害な`Bash`の操作が通常の承認フローに進み、ファイルツールによる拒否対象への書き込みが拒否され、確認対象への書き込みで確認が求められることを確認します。
+- ログでホスト名、ツール名、判定を確認します。配信形式が変わった場合は、認証情報や個人パスを除いた入力をfixtureに追加します。

@@ -100,7 +100,7 @@ func Classify(cmd shellparse.Command) []Access {
 
 	// The patch carries its own file list, so the arguments say nothing.
 	if isApplyPatch(name) {
-		return classifyApplyPatch(cmd.Raw)
+		return classifyApplyPatch(cmd.Raw, true)
 	}
 
 	switch {

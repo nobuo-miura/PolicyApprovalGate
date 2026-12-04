@@ -96,7 +96,7 @@ func ClassifyPowerShell(command string) []Access {
 		// patch reaches this analysis on Windows. The markers are the patch
 		// format's, not the shell's, and read the same either way.
 		if isApplyPatch(name) {
-			out = append(out, classifyApplyPatch(segment)...)
+			out = append(out, classifyApplyPatch(segment, true)...)
 			continue
 		}
 

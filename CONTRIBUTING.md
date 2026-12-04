@@ -109,7 +109,7 @@ Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml), w
 Before tagging, confirm the following. A tag can be installed with `go install …@latest` as soon as it is pushed, and a version cached by the Go module proxy cannot be withdrawn; fix a problem with a new tag.
 
 1. [CI](.github/workflows/ci.yml) for the target commit has passed on Ubuntu, macOS, and Windows.
-2. If the release includes changes that affect decisions (code, the `mvdan.cc/sh` shell parser, the YAML library, or the Go version), representative deny, ask, and defer behavior has been checked with Claude Code and Codex, and the tested host versions in the READMEs are updated.
+2. If the release changes hook registration, input, or decisions (including the `mvdan.cc/sh` shell parser, the YAML library, or the Go version), run the [host smoke tests](#host-smoke-tests) and update the date and tested versions in both READMEs.
 3. Pull requests merged since the previous release are labeled. Generated release notes are [categorized](.github/release.yml) by the labels present when the draft is created.
 
 After the draft is created, publish it in this order:
@@ -117,3 +117,12 @@ After the draft is created, publish it in this order:
 1. Fetch the draft's assets with `gh release download vX.Y.Z` (draft assets are not available from public URLs). Confirm that all six archives match `SHA256SUMS`, that each contains only the binary, and that `policygate version` from a binary you can run prints the tag.
 2. Review the release notes and publish the draft manually, not as a pre-release. The default installers fetch from `/releases/latest`, so nothing reaches users through them until the draft is published.
 3. After publishing, run `scripts/verify-install.sh vX.Y.Z <previous tag>` on macOS or Linux and `powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z -PinnedTag <previous tag>` on Windows. Each runs this checkout's installer twice in a temporary home directory and checks that it installs the new tag without a version and the previous tag when that one is requested, along with the checksum verification and the created configuration. The requested tag differs from the new one so that an installer ignoring the version request is caught. The scripts leave your everyday binary and configuration untouched.
+
+### Host smoke tests
+
+Build the release candidate and create a disposable Git repository for each host. Pass the absolute path to a test policy with `install-hook --config`. Use the default project-local registration for Claude Code and point `install-hook --path` at `.codex/config.toml` inside the test repository for Codex. In Codex, trust the test repository, then review and trust the displayed definition in `/hooks`.
+
+- Add one disposable file to `protected_paths.patterns` to deny writes. Add another to `sensitive_paths.patterns` and set `sensitive_paths.policy.write` to `ask`. Keep the audit log in a disposable location too.
+- In Codex, confirm that a harmless `Bash` operation and an `apply_patch` edit to an ordinary file use the normal approval flow. Try editing the deny and ask targets with `apply_patch` and confirm that both edits are blocked and leave the files unchanged.
+- In Claude Code, confirm that a harmless `Bash` operation uses the normal approval flow, a write through a file tool to the deny target is blocked, and a write to the ask target requests confirmation.
+- Check the host name, tool name, and decision in the audit log. If the host changes the payload shape, add a fixture with credentials and personal paths removed.

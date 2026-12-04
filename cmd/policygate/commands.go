@@ -11,6 +11,7 @@ import (
 
 	"github.com/nobuo-miura/policyapprovalgate/internal/dialect"
 	"github.com/nobuo-miura/policyapprovalgate/internal/hook"
+	"github.com/nobuo-miura/policyapprovalgate/internal/pathpolicy"
 	"github.com/nobuo-miura/policyapprovalgate/internal/rules"
 )
 
@@ -30,7 +31,7 @@ type evaluationOutput struct {
 func runEvaluate(args []string) int {
 	fs := flag.NewFlagSet("evaluate", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	command := fs.String("command", "", "shell command to evaluate")
+	command := fs.String("command", "", "shell command or native apply_patch text to evaluate")
 	filePath := fs.String("file-path", "", "file path to evaluate, as a Read, Write, or Edit tool would report it")
 	cwd := fs.String("cwd", "", "working directory used for path checks")
 	host := fs.String("host", "codex", "host behavior to apply (codex or claude)")
@@ -69,10 +70,13 @@ func runEvaluate(args []string) int {
 		reason, source, matchedBy string
 		shell                     dialect.Dialect
 	)
-	if *filePath != "" {
+	switch {
+	case *filePath != "":
 		// A file tool has no shell language, matching what the hook records.
 		decision, reason, source, matchedBy = evaluateFileTool(cfg, in, *filePath, fileOp)
-	} else {
+	case *tool == "apply_patch":
+		decision, reason, source, matchedBy = evaluatePatch(cfg, in.CWD, pathpolicy.ClassifyPatch(*command))
+	default:
 		shell = resolveDialect(*host, *tool)
 		warnOnDialectMismatch(shell, *command)
 		decision, reason, source, matchedBy = evaluate(cfg, in, *command, shell)
