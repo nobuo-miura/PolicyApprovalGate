@@ -378,7 +378,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, required checks, r
 
 Lint configuration is in [.golangci.yml](.golangci.yml), and CI is defined in [.github/workflows/ci.yml](.github/workflows/ci.yml). GitHub Actions are pinned to commit SHAs rather than tags.
 
-Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml), which builds amd64 and arm64 binaries for darwin, linux, and windows, generates `SHA256SUMS`, and publishes a pre-release. Maintainers use [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) as the publication gate.
+Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml), which builds amd64 and arm64 binaries for darwin, linux, and windows, generates `SHA256SUMS`, and creates a draft GitHub release. A maintainer reviews the draft and publishes it manually; see [CONTRIBUTING.md](CONTRIBUTING.md#releases) for the release criteria and steps.
 
 See [SECURITY.md](SECURITY.md) for private vulnerability-reporting instructions.
 

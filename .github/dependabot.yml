@@ -4,7 +4,20 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Routine minor and patch updates arrive as one pull request. The shell
+      # parser and the YAML library change decisions directly, so they keep
+      # their own pull requests and are reviewed one at a time.
+      go-dependencies:
+        update-types: [minor, patch]
+        exclude-patterns:
+          - "mvdan.cc/sh/*"
+          - "gopkg.in/yaml.v3"
+          - "go.yaml.in/yaml/*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        update-types: [minor, patch]

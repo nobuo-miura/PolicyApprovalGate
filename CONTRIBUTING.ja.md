@@ -91,4 +91,29 @@ go test ./internal/gitpush -run=FuzzCheckDoesNotPanic
 
 ## リリース
 
-メンテナーは[RELEASE_CHECKLIST.ja.md](RELEASE_CHECKLIST.ja.md)を公開判定に使用します。通常のコントリビューションで、実ホストや配布物に関するリリース専用項目を実施する必要はありません。
+この節はメンテナー向けです。通常のコントリビューションで、ここに書いた作業を行う必要はありません。
+
+依存関係の更新はDependabotが週1回PRを作成します。PRのたびにはリリースせず、次の基準でタグを付けます。
+
+- bypassの修正やセキュリティ修正は、ほかの変更を待たずにリリースします。
+- 機能追加、不具合修正、Goモジュールの更新は、ある程度たまった時点でまとめてリリースします。
+- 配布物に影響しないCIや文書だけの変更では、リリースしません。release workflowのビルド条件（Goのセットアップ、ビルドフラグ、対象OS・アーキテクチャ）の変更は配布物に影響するため、リリースの対象です。
+
+1.0.0より前は、バージョンを次のように上げます。
+
+- patch: 依存関係の更新、挙動や互換性を変えないビルド条件の変更、文書化された挙動に戻す不具合修正。不具合修正には、bypassや誤検知の修正のように判定結果が変わる場合も含みます。
+- minor: 機能追加、組み込みルールや既定値の変更のように意図して判定結果を変える変更、設定の互換性に影響する変更。
+
+`v*`タグをpushすると、[release workflow](.github/workflows/release.yml)がLinuxで検証したうえで全OS・アーキテクチャ向けの配布物をクロスビルドし、GitHub Releaseのdraftを作成します。macOSとWindowsでのテストはrelease workflowでは行いません。
+
+タグを付ける前に、次を確認します。タグはpushした時点で`go install …@latest`から取得できるようになり、Go module proxyに取り込まれたバージョンは取り消せません。問題があった場合は新しいタグで差し替えます。
+
+1. 対象commitに対する[CI](.github/workflows/ci.yml)が、Ubuntu、macOS、Windowsのすべてで成功している。
+2. 判定に関わる変更（コード、シェル解析の`mvdan.cc/sh`、YAMLライブラリ、Goのバージョン）を含む場合は、Claude CodeとCodexで代表的なdeny、ask、deferの挙動を確認し、READMEの確認済みホストバージョンを更新した。
+3. 前回のリリース以降にマージしたPRにラベルが付いている。自動生成のrelease notesは、draft作成時点のラベルで[分類](.github/release.yml)されます。
+
+draftの作成後は、次の順で公開します。
+
+1. `gh release download vX.Y.Z`でdraftのassetを取得する（draftのassetは公開URLからは取得できません）。6個のアーカイブがすべて`SHA256SUMS`と一致し、それぞれバイナリが1つだけ入っていること、手元で実行できるバイナリの`policygate version`がタグを表示することを確認する。
+2. release notesを確認し、pre-releaseにはせず手動で公開する。既定のinstallerは`/releases/latest`から取得するため、公開するまでinstaller経由では配布されません。
+3. 公開後、`install.sh`と`install.ps1`をクリーンな使い捨て環境（コンテナ、VM、一時的な`HOME` / `USERPROFILE`など）で、バージョン指定なしと`--version` / `-Version`指定の両方で実行し、今回のタグがインストールされ、checksum検証が成功することを確認する。installerは配置先のバイナリを置き換え、`init`でホームディレクトリに設定を作成するため、普段使っている環境では実行しません。一時的な`HOME` / `USERPROFILE`を使う場合は、`POLICYGATE_CONFIG`も解除してください。設定されていると、`init`はその指定先に設定を作成します。

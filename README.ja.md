@@ -378,7 +378,7 @@ PolicyApprovalGateは、次の用途を意図していません。
 
 Lint設定は[.golangci.yml](.golangci.yml)、CIは[.github/workflows/ci.yml](.github/workflows/ci.yml)にあります。GitHub Actionsはtagではなくcommit SHAで固定しています。
 
-`v*`タグをpushすると[release workflow](.github/workflows/release.yml)がdarwin / linux / windows向けのamd64・arm64バイナリと`SHA256SUMS`を生成し、pre-releaseとして公開します。メンテナーは[RELEASE_CHECKLIST.ja.md](RELEASE_CHECKLIST.ja.md)を公開判定に使用します。
+`v*`タグをpushすると[release workflow](.github/workflows/release.yml)がdarwin / linux / windows向けのamd64・arm64バイナリと`SHA256SUMS`を生成し、GitHub Releaseのdraftを作成します。メンテナーがdraftを確認して手動で公開します。リリースの判断基準と手順は[CONTRIBUTING.ja.md](CONTRIBUTING.ja.md#リリース)を参照してください。
 
 脆弱性の非公開報告手順は[SECURITY.md](SECURITY.md)を参照してください。
 

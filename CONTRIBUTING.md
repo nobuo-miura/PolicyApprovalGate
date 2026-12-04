@@ -91,4 +91,29 @@ Never add credentials, private paths, or unreviewed production commands to the c
 
 ## Releases
 
-Maintainers use [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) as the publication gate. Contributions do not need to complete the release-only host and distribution checks.
+This section is for maintainers. Contributors do not need to perform any of these steps.
+
+Dependabot opens dependency update pull requests weekly. Do not release for each one; tag a release according to these rules:
+
+- Release bypass fixes and security fixes without waiting for other changes.
+- Release features, bug fixes, and Go module updates together once they have accumulated.
+- Do not release for CI or documentation changes that do not affect the distributed binaries. Changes to the release workflow's build conditions (Go setup, build flags, target OS and architecture) do affect them and warrant a release.
+
+Before 1.0.0, bump the version as follows:
+
+- Patch: dependency updates, build changes that keep behavior and compatibility, and bug fixes that restore documented behavior, including fixes that change decisions, such as bypass or false-positive fixes.
+- Minor: new features, intentional decision changes such as changes to built-in rules or defaults, and changes that affect configuration compatibility.
+
+Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml), which runs the checks on Linux, cross-builds the archives for every OS and architecture, and creates a draft GitHub release. The release workflow does not run tests on macOS or Windows.
+
+Before tagging, confirm the following. A tag can be installed with `go install …@latest` as soon as it is pushed, and a version cached by the Go module proxy cannot be withdrawn; fix a problem with a new tag.
+
+1. [CI](.github/workflows/ci.yml) for the target commit has passed on Ubuntu, macOS, and Windows.
+2. If the release includes changes that affect decisions (code, the `mvdan.cc/sh` shell parser, the YAML library, or the Go version), representative deny, ask, and defer behavior has been checked with Claude Code and Codex, and the tested host versions in the READMEs are updated.
+3. Pull requests merged since the previous release are labeled. Generated release notes are [categorized](.github/release.yml) by the labels present when the draft is created.
+
+After the draft is created, publish it in this order:
+
+1. Fetch the draft's assets with `gh release download vX.Y.Z` (draft assets are not available from public URLs). Confirm that all six archives match `SHA256SUMS`, that each contains only the binary, and that `policygate version` from a binary you can run prints the tag.
+2. Review the release notes and publish the draft manually, not as a pre-release. The default installers fetch from `/releases/latest`, so nothing reaches users through them until the draft is published.
+3. After publishing, run `install.sh` and `install.ps1` in clean, disposable environments (a container, a VM, or a temporary `HOME` / `USERPROFILE`), both without a version and with `--version` / `-Version`, and confirm that they install this tag and report a successful checksum verification. The installers replace the binary in the install directory and run `init`, which creates a configuration in the home directory, so do not run them in your everyday environment. When using a temporary `HOME` / `USERPROFILE`, also unset `POLICYGATE_CONFIG`; if it is set, `init` creates the configuration at that path instead.

@@ -1,0 +1,23 @@
+# Categories for the notes that `gh release create --generate-notes` writes in
+# the release workflow. A pull request goes into the first category whose
+# labels match, so the more specific categories come first.
+changelog:
+  categories:
+    - title: Security and bypass fixes
+      labels: [bypass]
+    # Rule proposals also carry "enhancement", so they must match before
+    # Features.
+    - title: Rule changes
+      labels: [rule-proposal]
+    - title: Features
+      labels: [enhancement]
+    - title: Bug fixes
+      labels: [bug]
+    - title: Documentation
+      labels: [documentation]
+    - title: Go dependencies
+      labels: [go]
+    - title: GitHub Actions
+      labels: [github_actions]
+    - title: Other changes
+      labels: ["*"]

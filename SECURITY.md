@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are applied to the latest tagged release and the `main` branch. Pre-release versions may change command classifications and decisions without backward-compatibility guarantees.
+Security fixes are applied to the latest tagged release and the `main` branch. Until 1.0.0, `0.x` releases may change command classifications and decisions without backward-compatibility guarantees.
 
 ## Reporting a vulnerability
 
@@ -18,7 +18,7 @@ PolicyApprovalGate is a defense-in-depth guardrail, not a security boundary. A v
 
 ## サポート対象
 
-セキュリティ修正は、最新のタグ付きリリースと`main`ブランチへ適用します。プレリリース版では、コマンドの分類や判定結果を後方互換性の保証なく変更する場合があります。
+セキュリティ修正は、最新のタグ付きリリースと`main`ブランチへ適用します。1.0.0より前の`0.x`リリースでは、コマンドの分類や判定結果を後方互換性の保証なく変更する場合があります。
 
 ## 脆弱性の報告
 
