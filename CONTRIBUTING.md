@@ -8,7 +8,7 @@ Security-sensitive bypasses must not be reported in a public issue. See [Reporti
 
 ## Development setup
 
-PolicyApprovalGate requires Go 1.26, as declared in [`go.mod`](go.mod). Clone the repository, then verify the checkout:
+PolicyApprovalGate requires Go 1.27 or later, as declared in [`go.mod`](go.mod); CI uses the newest 1.27 patch release. Clone the repository, then verify the checkout:
 
 ```bash
 go mod download
@@ -28,7 +28,7 @@ go mod tidy -diff
 go vet ./...
 go test -race ./...
 golangci-lint run ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+go tool govulncheck ./...
 go build ./...
 ```
 
@@ -116,4 +116,4 @@ After the draft is created, publish it in this order:
 
 1. Fetch the draft's assets with `gh release download vX.Y.Z` (draft assets are not available from public URLs). Confirm that all six archives match `SHA256SUMS`, that each contains only the binary, and that `policygate version` from a binary you can run prints the tag.
 2. Review the release notes and publish the draft manually, not as a pre-release. The default installers fetch from `/releases/latest`, so nothing reaches users through them until the draft is published.
-3. After publishing, run `scripts/verify-install.sh vX.Y.Z` on macOS or Linux and `powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z` on Windows. Each runs this checkout's installer, with and without a version, in a temporary home directory and checks the checksum verification, the installed version, and the created configuration, leaving your everyday binary and configuration untouched.
+3. After publishing, run `scripts/verify-install.sh vX.Y.Z <previous tag>` on macOS or Linux and `powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z -PinnedTag <previous tag>` on Windows. Each runs this checkout's installer twice in a temporary home directory and checks that it installs the new tag without a version and the previous tag when that one is requested, along with the checksum verification and the created configuration. The requested tag differs from the new one so that an installer ignoring the version request is caught. The scripts leave your everyday binary and configuration untouched.

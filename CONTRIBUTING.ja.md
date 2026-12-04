@@ -8,7 +8,7 @@
 
 ## 開発環境の準備
 
-PolicyApprovalGateには[`go.mod`](go.mod)で指定されたGo 1.26が必要です。リポジトリをcloneし、checkoutを確認します。
+PolicyApprovalGateには[`go.mod`](go.mod)で指定されたGo 1.27以降が必要です。CIは1.27系の最新パッチリリースを使用します。リポジトリをcloneし、checkoutを確認します。
 
 ```bash
 go mod download
@@ -28,7 +28,7 @@ go mod tidy -diff
 go vet ./...
 go test -race ./...
 golangci-lint run ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+go tool govulncheck ./...
 go build ./...
 ```
 
@@ -116,4 +116,4 @@ draftの作成後は、次の順で公開します。
 
 1. `gh release download vX.Y.Z`でdraftのassetを取得する（draftのassetは公開URLからは取得できません）。6個のアーカイブがすべて`SHA256SUMS`と一致し、それぞれバイナリが1つだけ入っていること、手元で実行できるバイナリの`policygate version`がタグを表示することを確認する。
 2. release notesを確認し、pre-releaseにはせず手動で公開する。既定のinstallerは`/releases/latest`から取得するため、公開するまでinstaller経由では配布されません。
-3. 公開後、macOSまたはLinuxで`scripts/verify-install.sh vX.Y.Z`を、Windowsで`powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z`を実行する。このcheckoutのinstallerを、バージョン指定なしと指定ありの両方で一時的なホームディレクトリへ実行し、checksum検証、インストールされたバージョン、設定の作成を確認します。普段使っているバイナリと設定は変更しません。
+3. 公開後、macOSまたはLinuxで`scripts/verify-install.sh vX.Y.Z <前回のタグ>`を、Windowsで`powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z -PinnedTag <前回のタグ>`を実行する。このcheckoutのinstallerを一時的なホームディレクトリで2回実行し、バージョン指定なしで今回のタグが、前回のタグを指定するとそのタグがインストールされることを、checksum検証と設定の作成とあわせて確認します。指定するタグを今回のタグと分けるのは、installerがバージョン指定を無視する不具合を見逃さないためです。普段使っているバイナリと設定は変更しません。
