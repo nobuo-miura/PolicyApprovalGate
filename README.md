@@ -36,7 +36,7 @@ In this example, PolicyApprovalGate blocks Claude Code from reading `~/.ssh` and
 - macOS or Linux for normal runtime support
 - Windows for experimental runtime support
 
-Windows is built and unit-tested in CI, but remains experimental because PowerShell is not fully parsed. See [Windows and PowerShell](#windows-and-powershell) for details. Go 1.26 is required only when building from source.
+Windows is built and unit-tested in CI, but remains experimental because PowerShell is not fully parsed. See [Windows and PowerShell](#windows-and-powershell) for details. Go 1.27 or later is required only when building from source.
 
 The fixture and golden tests use these host versions as their compatibility baseline as of August 11, 2026:
 
@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 | `--version TAG` / `-Version TAG` | Install a specific release (default: the newest published) |
 | `--dir PATH` / `-Dir PATH` | Install into this directory (default: `~/.policygate/bin`) |
 
-To build the current checkout from source with Go 1.26:
+To build the current checkout from source with Go 1.27 or later:
 
 ```bash
 go build -o policygate ./cmd/policygate

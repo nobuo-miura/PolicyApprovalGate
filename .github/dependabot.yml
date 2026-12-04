@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # govulncheck is a tool in go.mod, which lists it as indirect. Dependabot
+    # skips indirect dependencies unless they are named here.
+    allow:
+      - dependency-type: direct
+      - dependency-name: golang.org/x/vuln
     groups:
       # Routine minor and patch updates arrive as one pull request. The shell
       # parser and the YAML library change decisions directly, so they keep
@@ -12,7 +17,6 @@ updates:
         update-types: [minor, patch]
         exclude-patterns:
           - "mvdan.cc/sh/*"
-          - "gopkg.in/yaml.v3"
           - "go.yaml.in/yaml/*"
   - package-ecosystem: github-actions
     directory: /

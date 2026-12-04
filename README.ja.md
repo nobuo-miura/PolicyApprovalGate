@@ -36,7 +36,7 @@ PolicyApprovalGateは、Claude CodeとCodex CLIがシェルコマンドを実行
 - 通常サポート: macOS、Linux
 - 実験的サポート: Windows
 
-WindowsもCIでビルドと単体テストを行っていますが、PowerShellを完全には解析できないため実験的サポートです。詳しくは「[WindowsとPowerShell](#windowsとpowershell)」を参照してください。Go 1.26が必要なのは、ソースからビルドする場合だけです。
+WindowsもCIでビルドと単体テストを行っていますが、PowerShellを完全には解析できないため実験的サポートです。詳しくは「[WindowsとPowerShell](#windowsとpowershell)」を参照してください。Go 1.27以降が必要なのは、ソースからビルドする場合だけです。
 
 fixture / goldenテストは、2026-08-11時点で次のバージョンを基準にしています。
 
@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 | `--version TAG` / `-Version TAG` | 特定のリリースを指定（既定は最新） |
 | `--dir PATH` / `-Dir PATH` | 配置先を指定（既定は `~/.policygate/bin`） |
 
-現在のcheckoutをGo 1.26でビルドする場合は次のとおりです。
+現在のcheckoutをGo 1.27以降でビルドする場合は次のとおりです。
 
 ```bash
 go build -o policygate ./cmd/policygate
