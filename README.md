@@ -38,12 +38,14 @@ In this example, PolicyApprovalGate blocks Claude Code from reading `~/.ssh` and
 
 Windows is built and unit-tested in CI, but remains experimental because PowerShell is not fully parsed. See [Windows and PowerShell](#windows-and-powershell) for details. Go 1.27 or later is required only when building from source.
 
-The fixture and golden tests use these host versions as their compatibility baseline as of August 11, 2026:
+On December 4, 2026, these hook paths were smoke-tested on macOS using the actual CLIs with local mock APIs.
 
-| Host | Tested version |
-| --- | --- |
-| Codex CLI | 0.147.0 |
-| Claude Code | 2.1.220 |
+| Host | Tested version | Tools exercised |
+| --- | --- | --- |
+| Codex CLI | 0.173.0 | `Bash`, native `apply_patch` |
+| Claude Code | 2.1.332 | `Bash`, `Write` |
+
+The Windows fixtures still use Codex CLI 0.147.0 and Claude Code 2.1.220 as their August 11, 2026 baseline.
 
 ## Quick start
 
@@ -113,6 +115,8 @@ policygate install-hook --host claude --user
 
 After registering with Codex, run `/hooks`, review the displayed definition, and trust it. Codex skips hooks that are untrusted or have changed since they were trusted.
 
+If you previously registered PolicyApprovalGate with Codex, rerun `policygate install-hook --host codex` with the same `--config` and `--path` arguments you used, if any. Review and trust the updated definition in `/hooks`. If you registered the hook by hand, update the matcher using the [configuration example](configs/codex-config.example.toml).
+
 ### 4. Verify the setup
 
 ```bash
@@ -141,11 +145,11 @@ An explicit deny always wins. Allow rules only classify audit records; they neve
 
 Claude Code passes a file path, rather than command text, to its Read, Write, and Edit tools. PolicyApprovalGate applies only the path policies to these tools: `sensitive_paths`, `protected_paths`, `path_scope`, and self-protection. Command-oriented `deny`, `ask`, and `allow` rules and `unknown.action` do not apply. Matching filenames against command patterns would cause unintended matches and unnecessary prompts for ordinary file operations.
 
-Codex has no tools by those names; it edits files with `apply_patch`. In measurements with Codex CLI 0.147.0, `apply_patch` reaches the hook as a `Bash` shell command. PolicyApprovalGate extracts target paths from `*** Add File:`, `*** Update File:`, `*** Delete File:`, and `*** Move to:` markers, then applies the normal command rules and path policies.
+The native Codex `apply_patch` tool sends the patch body to the hook. PolicyApprovalGate extracts target paths from `*** Add File:`, `*** Update File:`, `*** Delete File:`, and `*** Move to:` markers and applies the same path policies as for Claude Code file tools. A move counts as a delete at the old path and a write at the new path. The audit log records the affected paths according to `audit.command_mode` and omits the patch body.
 
-A heredoc is inspectable because its patch body remains in the command string even though the shell delivers it through standard input. If the target paths exist only in a redirected file or dynamically generated input and do not appear in the command string received by the hook, PolicyApprovalGate cannot inspect them.
+An `apply_patch` call delivered through `Bash` continues to use shell command rules and path policies. A heredoc is inspectable because its patch body appears in the command string. Target paths available only in a redirected file or dynamically generated input are outside what the hook can inspect.
 
-An extracted path containing `$` or a backtick is conservatively treated as unresolved whether or not the shell would expand it. The current implementation does not analyze heredoc-delimiter quoting or the quotes surrounding a patch argument. A filename containing a literal, non-expanding `$` is therefore handled the same way as an operation outside the project.
+For shell-delivered patches, paths containing `$` or a backtick are treated as unresolved. In a native `apply_patch` payload, these characters are literal parts of the filename.
 
 Path-policy decisions are shared with shell analysis. For example, if the policy asks before `cat ~/.ssh/id_rsa` because it is a sensitive path, Claude Code's Read of the same file asks too.
 
@@ -330,6 +334,7 @@ Decisions are written as JSON Lines to `~/.policygate/log/audit.log` by default.
 | `policygate check-config` | Validate the configuration schema and values |
 | `policygate doctor` | Diagnose version, OS, configuration, registration, dialect, and self-protection |
 | `policygate evaluate --command CMD` | Evaluate a command without executing it |
+| `policygate evaluate --tool apply_patch --command PATCH` | Evaluate patch paths without applying the patch |
 | `policygate evaluate --tool Read\|Write\|Edit --file-path PATH` | Evaluate path policy without accessing the file |
 | `policygate observe` | Record decisions without blocking |
 | `policygate version` | Print the version |

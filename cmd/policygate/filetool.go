@@ -67,3 +67,17 @@ func evaluateFileTool(cfg *rules.Config, in hook.Input, path string, op pathpoli
 	}
 	return "", "no path policy matched (host approval is never bypassed)", "file_tool", ""
 }
+
+// evaluatePatch applies path policies to every file affected by a native patch.
+func evaluatePatch(cfg *rules.Config, cwd string, accesses []pathpolicy.Access) (decision hook.Decision, reason, source, matchedBy string) {
+	state := pathpolicy.CWDState{Path: cwd}
+	tracked := make([]trackedAccess, 0, len(accesses))
+	for _, access := range accesses {
+		tracked = append(tracked, trackedAccess{access: access, state: state})
+	}
+	d, reason, source, matchedBy := checkPathAccess(cfg, tracked, cwd)
+	if d != "" {
+		return hook.Decision(d), reason, source, matchedBy
+	}
+	return "", "no path policy matched (host approval is never bypassed)", "apply_patch", ""
+}

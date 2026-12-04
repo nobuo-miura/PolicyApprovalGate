@@ -19,4 +19,6 @@ Register by hand only if you need to, and then note:
 - **Claude Code needs all five matchers.** `Bash` and `PowerShell` carry shell
   commands. `Read`, `Write`, and `Edit` carry direct file paths. Leaving any of
   them out creates a corresponding gap in path or command inspection.
-- **Codex needs the definition trusted** with `/hooks`, or the hook is skipped.
+- **Codex matches `Bash` and `apply_patch`.** Rerun `install-hook` to upgrade an
+  existing managed registration, or update a manual matcher from the example.
+  Review and trust the resulting definition in `/hooks`.

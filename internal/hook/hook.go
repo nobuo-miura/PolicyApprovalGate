@@ -20,8 +20,8 @@ type Input struct {
 	ToolUseID      string    `json:"tool_use_id"`
 }
 
-// ToolInput contains whatever the tool being evaluated was handed: a shell
-// command, or the path of a file to read or change.
+// ToolInput contains a shell command, native patch text in Command, or the
+// path of a file to read or change in FilePath.
 //
 // Only one of the two is ever set. Which one is decided by the tool name
 // rather than by which field arrived, so a payload carrying both cannot pick

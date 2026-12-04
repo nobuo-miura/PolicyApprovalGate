@@ -1,0 +1,10 @@
+{
+  "session_id": "fixture-codex",
+  "cwd": "/workspace/project",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: .policygate/config.yaml\n+mode: observe\n*** End Patch"
+  },
+  "tool_use_id": "tool-fixture"
+}

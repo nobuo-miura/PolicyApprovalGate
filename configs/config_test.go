@@ -30,7 +30,7 @@ func TestCodexExampleContainsCanonicalHookShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, required := range []string{"[[hooks.PreToolUse]]", `matcher = "^Bash$"`, "[[hooks.PreToolUse.hooks]]", `type = "command"`, `--host codex`} {
+	for _, required := range []string{"[[hooks.PreToolUse]]", `matcher = "^(Bash|apply_patch)$"`, "[[hooks.PreToolUse.hooks]]", `type = "command"`, `--host codex`} {
 		if !strings.Contains(text, required) {
 			t.Errorf("Codex example is missing %q", required)
 		}

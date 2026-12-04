@@ -22,7 +22,7 @@
 # the hook fails to start, and the command runs with the gate never consulted.
 
 [[hooks.PreToolUse]]
-matcher = "^Bash$"
+matcher = "^(Bash|apply_patch)$"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"

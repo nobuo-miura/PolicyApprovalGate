@@ -675,7 +675,7 @@ func rewriteCodexConfig(original []byte, command string, install bool) ([]byte, 
 		b.WriteString("\n\n")
 	}
 	b.WriteString(codexBlockStart)
-	b.WriteString("\n[[hooks.PreToolUse]]\nmatcher = \"^Bash$\"\n\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = ")
+	b.WriteString("\n[[hooks.PreToolUse]]\nmatcher = \"^(Bash|apply_patch)$\"\n\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = ")
 	b.WriteString(tomlString(command))
 	b.WriteString("\n")
 	b.WriteString(codexBlockEnd)

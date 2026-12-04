@@ -223,6 +223,9 @@ func TestRewriteCodexConfigAppendsAndReplaces(t *testing.T) {
 	if !strings.Contains(string(out), codexBlockStart) || !strings.Contains(string(out), codexBlockEnd) {
 		t.Errorf("the managed block is not delimited: %s", out)
 	}
+	if !strings.Contains(string(out), `matcher = "^(Bash|apply_patch)$"`) {
+		t.Errorf("the managed block must match Bash and native patches: %s", out)
+	}
 
 	again, err := rewriteCodexConfig(out, "/bin/policygate --host codex", true)
 	if err != nil {
@@ -253,6 +256,30 @@ func TestRewriteCodexConfigAppendsAndReplaces(t *testing.T) {
 	}
 	if !strings.Contains(string(removed), `model = "gpt-5"`) {
 		t.Errorf("uninstall removed unrelated configuration: %s", removed)
+	}
+}
+
+func TestRewriteCodexConfigUpgradesBashOnlyRegistration(t *testing.T) {
+	const unrelated = `[[hooks.PreToolUse]]
+matcher = "^mcp__other__tool$"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "other-tool"
+`
+	old := unrelated + "\n" + codexBlockStart + `
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/old/bin/policygate --host codex"
+` + codexBlockEnd + "\n"
+	out, err := rewriteCodexConfig([]byte(old), "/bin/policygate --host codex", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(out), unrelated) || strings.Count(string(out), codexBlockStart) != 1 ||
+		!strings.Contains(string(out), `matcher = "^(Bash|apply_patch)$"`) || strings.Contains(string(out), "/old/bin/") {
+		t.Fatalf("registration was not upgraded in place:\n%s", out)
 	}
 }
 

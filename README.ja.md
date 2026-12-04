@@ -38,12 +38,14 @@ PolicyApprovalGateは、Claude CodeとCodex CLIがシェルコマンドを実行
 
 WindowsもCIでビルドと単体テストを行っていますが、PowerShellを完全には解析できないため実験的サポートです。詳しくは「[WindowsとPowerShell](#windowsとpowershell)」を参照してください。Go 1.27以降が必要なのは、ソースからビルドする場合だけです。
 
-fixture / goldenテストは、2026-08-11時点で次のバージョンを基準にしています。
+2026-12-04に、macOSで実際のCLIとローカルの模擬APIを使い、次のフック動作を確認しました。
 
-| ホスト | 確認バージョン |
-| --- | --- |
-| Codex CLI | 0.147.0 |
-| Claude Code | 2.1.220 |
+| ホスト | 確認バージョン | 確認したツール |
+| --- | --- | --- |
+| Codex CLI | 0.173.0 | `Bash`、独立した`apply_patch` |
+| Claude Code | 2.1.332 | `Bash`、`Write` |
+
+Windowsのfixtureは、2026-08-11時点のCodex CLI 0.147.0とClaude Code 2.1.220を基準にしています。
 
 ## クイックスタート
 
@@ -113,6 +115,8 @@ policygate install-hook --host claude --user
 
 Codexでは、登録後に`/hooks`を実行し、表示された定義を確認してtrustしてください。未trustまたは変更後のhookは実行されません。
 
+以前にCodexへ登録した場合も、`policygate install-hook --host codex`を再実行し、`/hooks`で更新後の定義をtrustしてください。初回登録で`--config`や`--path`を指定した場合は、同じ引数を渡してください。手動で設定した場合は[設定例](configs/codex-config.example.toml)に合わせてmatcherを更新します。
+
 ### 4. 動作を確認
 
 ```bash
@@ -141,11 +145,11 @@ PolicyApprovalGateは次の順でコマンドを確認します。
 
 Claude CodeのRead / Write / Editには、コマンド文字列ではなくファイルパスが渡されます。PolicyApprovalGateは、これらのツールに**パスに関するポリシーだけ**を適用します（`sensitive_paths`、`protected_paths`、`path_scope`、および自己保護）。コマンド用の`deny` / `ask` / `allow`ルールと`unknown.action`は適用しません。ファイル名をコマンド用の正規表現と照合すると、意図しない一致や、通常のファイル操作に対する過剰な確認が発生するためです。
 
-Codexには同名のツールがなく、ファイル編集には`apply_patch`が使われます。Codex CLI 0.147.0での実測では、`apply_patch`は`Bash`のシェルコマンドとしてhookへ渡されます。PolicyApprovalGateは、パッチ本文の`*** Add File:` / `*** Update File:` / `*** Delete File:` / `*** Move to:`から対象パスを抽出し、通常のコマンドルールとパスポリシーを適用します。
+Codexの`apply_patch`は、独立したファイル編集ツールとしてパッチ本文をhookへ渡します。PolicyApprovalGateは、`*** Add File:` / `*** Update File:` / `*** Delete File:` / `*** Move to:`から対象パスを抽出し、Claude Codeのファイル操作と同じパスポリシーを適用します。移動は元のパスの削除と移動先への書き込みとして扱います。監査ログにはパッチ本文を含めず、対象パスを`audit.command_mode`に従って記録します。
 
-heredocのようにパッチ本文がコマンド文字列に含まれていれば、標準入力で渡される形式でも検査できます。一方、別ファイルからのリダイレクトや動的生成などにより、変更対象のパスがhookへ届くコマンド文字列に含まれない場合、そのパスは検査できません。
+`Bash`経由の`apply_patch`には、引き続きシェルコマンドのルールとパスポリシーを適用します。heredocのようにパッチ本文がコマンド文字列に含まれていれば対象パスを検査できます。別ファイルからのリダイレクトや動的生成などで対象パスがフックの入力に含まれない場合、そのパスは検査できません。
 
-抽出したパスに`$`やバッククォートが含まれる場合は、実際にshellで展開されるかどうかにかかわらず、不定なパスとして安全側に判定します。現在の実装は、heredocの区切り文字や引数を囲む引用符までは解析しません。そのため、引用によって展開されないリテラルな`$`を含むファイル名も、プロジェクト外への操作と同じ扱いになります。
+シェル経由のパッチでは、`$`やバッククォートを含むパスは不定なパスとして扱います。独立した`apply_patch`の入力では、これらの文字をファイル名の一部として扱います。
 
 パスポリシーの判定はシェル経由の操作と共通です。たとえば、`cat ~/.ssh/id_rsa`が機微パスとして確認を求める設定なら、Claude CodeのReadで同じファイルを開く場合も確認を求めます。
 
@@ -330,6 +334,7 @@ parse_error:
 | `policygate check-config`                            | 設定のスキーマと値を検証 |
 | `policygate doctor`                                  | バージョン、OS、設定、登録、方言、自己保護を診断 |
 | `policygate evaluate --command CMD`                  | コマンドを実行せずに判定 |
+| `policygate evaluate --tool apply_patch --command PATCH` | パッチを適用せずにパスポリシーを判定 |
 | `policygate evaluate --tool Read\|Write\|Edit --file-path PATH` | ファイル操作を行わずにパスポリシーを判定 |
 | `policygate observe`                                 | 拒否せず、判定と監査記録だけを実行 |
 | `policygate version`                                 | バージョンを表示 |

@@ -222,8 +222,9 @@ func runHook(stdin io.Reader, stdout io.Writer, observeOverride bool) int {
 	// The tool name decides which analysis runs, so a payload carrying both a
 	// command and a path cannot choose the one it would rather be read as.
 	shellCommand := carriesShellCommand(in.ToolName) && cmd != ""
-	fileAccess := !shellCommand && namesFileTool && filePath != ""
-	if !shellCommand && !fileAccess {
+	patchTool := in.ToolName == "apply_patch" && cmd != ""
+	fileAccess := namesFileTool && filePath != ""
+	if !shellCommand && !fileAccess && !patchTool {
 		return 0
 	}
 
@@ -254,10 +255,20 @@ func runHook(stdin io.Reader, stdout io.Writer, observeOverride bool) int {
 		decision                  hook.Decision
 		reason, source, matchedBy string
 	)
-	if fileAccess {
+	switch {
+	case patchTool:
+		accesses := pathpolicy.ClassifyPatch(cmd)
+		decision, reason, source, matchedBy = evaluatePatch(cfg, in.CWD, accesses)
+		// Audit the affected paths without recording the contents of the edit.
+		auditPaths := make([]string, 0, len(accesses))
+		for _, access := range accesses {
+			auditPaths = append(auditPaths, access.Path)
+		}
+		subject = strings.Join(auditPaths, "\n")
+	case fileAccess:
 		subject = filePath
 		decision, reason, source, matchedBy = evaluateFileTool(cfg, in, filePath, fileOp)
-	} else {
+	default:
 		decision, reason, source, matchedBy = evaluate(cfg, in, cmd, shell)
 	}
 	decision, reason = finalizeForHost(host, decision, reason)
@@ -986,8 +997,8 @@ func resolveDialect(host, toolName string) dialect.Dialect {
 // Claude Code on Windows carries commands through a PowerShell tool as well as
 // a Bash one, and measuring a session found 12 PowerShell calls against 10 Bash
 // ones with none of the PowerShell reaching the audit log: matching only "Bash"
-// left more than half the commands unexamined. Anything else - a file edit, a
-// web fetch - carries no command and is not this hook's business.
+// left more than half the commands unexamined. A native apply_patch carries
+// patch text in the same field, but it is handled as a file operation.
 func carriesShellCommand(toolName string) bool {
 	switch strings.ToLower(toolName) {
 	case "bash", "powershell":
