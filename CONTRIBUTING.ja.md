@@ -116,4 +116,4 @@ draftの作成後は、次の順で公開します。
 
 1. `gh release download vX.Y.Z`でdraftのassetを取得する（draftのassetは公開URLからは取得できません）。6個のアーカイブがすべて`SHA256SUMS`と一致し、それぞれバイナリが1つだけ入っていること、手元で実行できるバイナリの`policygate version`がタグを表示することを確認する。
 2. release notesを確認し、pre-releaseにはせず手動で公開する。既定のinstallerは`/releases/latest`から取得するため、公開するまでinstaller経由では配布されません。
-3. 公開後、`install.sh`と`install.ps1`をクリーンな使い捨て環境（コンテナ、VM、一時的な`HOME` / `USERPROFILE`など）で、バージョン指定なしと`--version` / `-Version`指定の両方で実行し、今回のタグがインストールされ、checksum検証が成功することを確認する。installerは配置先のバイナリを置き換え、`init`でホームディレクトリに設定を作成するため、普段使っている環境では実行しません。一時的な`HOME` / `USERPROFILE`を使う場合は、`POLICYGATE_CONFIG`も解除してください。設定されていると、`init`はその指定先に設定を作成します。
+3. 公開後、macOSまたはLinuxで`scripts/verify-install.sh vX.Y.Z`を、Windowsで`powershell -ExecutionPolicy Bypass -File scripts\verify-install.ps1 -Tag vX.Y.Z`を実行する。このcheckoutのinstallerを、バージョン指定なしと指定ありの両方で一時的なホームディレクトリへ実行し、checksum検証、インストールされたバージョン、設定の作成を確認します。普段使っているバイナリと設定は変更しません。
