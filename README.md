@@ -102,7 +102,7 @@ This creates `~/.policygate/config.yaml` by default and leaves an existing file 
 
 ```bash
 policygate install-hook --host claude   # ./.claude/settings.local.json
-policygate install-hook --host codex    # ~/.codex/config.toml
+policygate install-hook --host codex    # ~/.codex/config.toml (config.toml in CODEX_HOME if set)
 ```
 
 `install-hook` registers the absolute path of the running binary. It is idempotent, preserves existing settings, and replaces the file atomically. When an existing file changes, PolicyApprovalGate writes a backup first.
@@ -112,6 +112,8 @@ Claude Code defaults to `.claude/settings.local.json` because the registration c
 ```bash
 policygate install-hook --host claude --user
 ```
+
+For Codex, the hook is registered in `config.toml` under `CODEX_HOME` when that environment variable is set, and in `~/.codex/config.toml` otherwise. As in Codex, a `CODEX_HOME` that is not an existing directory is an error.
 
 After registering with Codex, run `/hooks`, review the displayed definition, and trust it. Codex skips hooks that are untrusted or have changed since they were trusted.
 
