@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/nobuo-miura/policyapprovalgate/internal/paths"
 	"github.com/nobuo-miura/policyapprovalgate/internal/rules"
+	"github.com/nobuo-miura/policyapprovalgate/internal/shellparse"
 )
 
 // Registering the hook by hand means reading the binary's absolute path out of
@@ -104,7 +107,22 @@ func runHookRegistration(args []string, install bool) int {
 		warnAboutPolicyFile(name, policy)
 	}
 
-	original, err := os.ReadFile(target)
+	var original []byte
+	var isSource func(string) bool
+	if host == "codex" {
+		if os.IsPathSeparator(target[len(target)-1]) {
+			fmt.Fprintf(os.Stderr, "policygate %s: %s must name a config file\n", name, target)
+			return 1
+		}
+		target, err = resolveCodexPath(target)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "policygate %s: %v\n", name, err)
+			return 1
+		}
+		original, isSource, err = readCodexConfig(target)
+	} else {
+		original, err = os.ReadFile(target)
+	}
 	switch {
 	case err == nil:
 	case os.IsNotExist(err):
@@ -122,11 +140,16 @@ func runHookRegistration(args []string, install bool) int {
 	if host == "claude" {
 		updated, err = rewriteClaudeSettings(original, command, programNames, install)
 	} else {
-		updated, err = rewriteCodexConfig(original, command, install)
+		updated, err = rewriteCodexConfig(original, isSource, command, programNames, install)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "policygate %s: %s: %v\n", name, target, err)
 		return 1
+	}
+	if host == "codex" {
+		for _, lookalike := range codexLookalikes(original, programNames) {
+			fmt.Printf("policygate %s: kept %q, which may be an older registration by a binary of another name; review it in the config file\n", name, lookalike)
+		}
 	}
 
 	if bytes.Equal(original, updated) {
@@ -217,18 +240,50 @@ func usageErrorf(name, format string, a ...any) int {
 	return 2
 }
 
+// codexConfigPath returns the config file Codex reads: config.toml in
+// CODEX_HOME when that is set, as Codex does, and in ~/.codex otherwise.
+// Registering in ~/.codex while Codex reads another directory would leave the
+// hook unregistered with nothing to say so. Like Codex, a CODEX_HOME that is
+// not an existing directory is an error rather than a reason to fall back.
+func codexConfigPath() (string, error) {
+	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		resolved, err := resolveCodexPath(dir)
+		if err != nil {
+			return "", fmt.Errorf("CODEX_HOME: %w", err)
+		}
+		info, err := os.Stat(resolved)
+		if err != nil {
+			return "", fmt.Errorf("CODEX_HOME: %w", err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("CODEX_HOME %s is not a directory", dir)
+		}
+		return filepath.Join(resolved, "config.toml"), nil
+	}
+	home := paths.Home()
+	if home == "" {
+		return "", fmt.Errorf("resolve home dir")
+	}
+	resolved, err := resolveCodexPath(home)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, ".codex", "config.toml"), nil
+}
+
 // hookConfigPath resolves the file a host reads its hook registrations from.
 func hookConfigPath(host string, user bool, override string) (string, error) {
 	if override != "" {
 		return override, nil
+	}
+	if host == "codex" {
+		return codexConfigPath()
 	}
 	home := paths.Home()
 	if home == "" {
 		return "", fmt.Errorf("resolve home dir")
 	}
 	switch {
-	case host == "codex":
-		return filepath.Join(home, ".codex", "config.toml"), nil
 	case user:
 		return filepath.Join(home, ".claude", "settings.json"), nil
 	default:
@@ -293,8 +348,11 @@ func isWindowsPath(p string) bool {
 	return c >= 'a' && c <= 'z'
 }
 
+// quoteHookPath quotes a path the shell would not read as one plain word: one
+// with spaces, and one with characters such as = that make an unquoted first
+// word an assignment rather than the program.
 func quoteHookPath(p string) string {
-	if !strings.ContainsAny(p, " \t") {
+	if !needsShellQuoting(p) {
 		return p
 	}
 	if runtime.GOOS == "windows" {
@@ -303,46 +361,71 @@ func quoteHookPath(p string) string {
 	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
 }
 
+func needsShellQuoting(p string) bool {
+	for _, c := range p {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.ContainsRune("/._-+:,@", c):
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // namesPolicygate reports whether a registered command runs this program,
 // whatever path it was installed to. Matching the program name rather than the
 // current executable keeps install idempotent after an upgrade moves the
 // binary, and lets uninstall clean up a registration an older version wrote.
 //
-// Every token is examined rather than just the first, because the documented
-// way to give each host its own policy puts the binary behind env:
+// The command is read as the shell reads it, and the program is the word the
+// shell would run once transparent wrappers are removed, because the
+// documented way to give each host its own policy puts the binary behind env:
 //
 //	/usr/bin/env POLICYGATE_CONFIG=/path/claude.yaml /path/policygate --host claude
 //
 // A match also requires the --host flag that every registration this program
-// writes carries, immediately after the program. Recognizing the name alone
-// would make `audit-tool --exclude /tmp/policygate` look like a registration,
-// and uninstall would delete somebody else's hook. Erring toward leaving a
-// stranger's configuration alone is worth the occasional duplicate.
+// writes carries, immediately after the program. Recognizing the name alone,
+// or the name anywhere in the command, would make
+// `echo /tmp/policygate --host codex` look like a registration, and uninstall
+// would delete somebody else's hook. Erring toward leaving a stranger's
+// configuration alone is worth the occasional duplicate.
 func namesPolicygate(command string, programNames []string) bool {
-	// Quotes become separators: a quoted path containing spaces still yields a
-	// token ending in the program name.
-	unquoted := strings.NewReplacer("'", " ", `"`, " ").Replace(command)
-	tokens := strings.Fields(unquoted)
-	for i, token := range tokens {
-		if token == "" || strings.HasPrefix(token, "-") || strings.Contains(token, "=") {
-			continue
-		}
-		base := programBase(token)
-		named := false
-		for _, name := range programNames {
-			if base == name {
-				named = true
-				break
-			}
-		}
-		if !named {
-			continue
-		}
-		if i+1 < len(tokens) && isHostFlag(tokens[i+1]) {
+	program, ok := hookProgram(command)
+	if !ok {
+		return false
+	}
+	for _, name := range programNames {
+		if program == name {
 			return true
 		}
 	}
 	return false
+}
+
+// hookProgram returns the lower-cased base name of the program a hook command
+// runs, and whether that program is given --host immediately after it, as
+// every registration this program writes does.
+func hookProgram(command string) (string, bool) {
+	cmds, err := shellparse.Parse(command)
+	if err != nil || len(cmds) != 1 {
+		return "", false
+	}
+	cmd := shellparse.Unwrap(cmds[0])
+	if len(cmd.Argv) < 2 || len(cmd.ArgvRaw) != len(cmd.Argv) || !isHostFlag(cmd.Argv[1]) {
+		return "", false
+	}
+	// The raw word keeps the backslashes of a Windows path, which the shell
+	// would read as escapes.
+	return programBase(unquoteWord(cmd.ArgvRaw[0])), true
+}
+
+// unquoteWord removes one pair of quotes enclosing a whole word.
+func unquoteWord(word string) string {
+	if len(word) >= 2 && (word[0] == '"' || word[0] == '\'') && word[len(word)-1] == word[0] {
+		return word[1 : len(word)-1]
+	}
+	return word
 }
 
 func isHostFlag(token string) bool {
@@ -643,44 +726,255 @@ func withMatcherGroup(groups []json.RawMessage, matcher string, entry claudeHook
 
 // --- Codex CLI: TOML ---
 
-// rewriteCodexConfig replaces the marked block, or appends one. TOML arrays of
-// tables may repeat, so appending at the end of the file is valid whatever the
-// user already has.
-func rewriteCodexConfig(original []byte, command string, install bool) ([]byte, error) {
-	body := string(original)
-	start := strings.Index(body, codexBlockStart)
+// rewriteCodexConfig replaces the registration in the marked block, or appends
+// a block when the existing hook settings allow it. isSource reports whether
+// a path in the keys of [hooks.state] names the file being updated.
+//
+// Codex keys what it records for a hook - whether the user trusted it, and
+// whether it is enabled - by the hook's position among the
+// [[hooks.PreToolUse]] elements of the file. An existing registration is
+// therefore replaced where it stands, and uninstall renumbers the records of
+// the hooks after it, which move up; otherwise each of them would take over
+// the record of the hook before it. Content the block does not own is kept,
+// in order, around the new block; see codexForeignContent.
+func rewriteCodexConfig(original []byte, isSource func(string) bool, command string, programNames []string, install bool) ([]byte, error) {
+	text := string(original)
+	parts, err := splitCodexConfig(text, programNames)
+	if err != nil {
+		return nil, err
+	}
+	if !parts.owned && len(parts.content.lookalikes) != 0 {
+		return nil, fmt.Errorf("cannot identify the managed policygate registration among %q; use the binary that registered it or review the block by hand", parts.content.lookalikes)
+	}
+	newline := codexLineEnding(text)
+	if install {
+		block := codexRegistrationBlock(command, newline)
+		if parts.owned {
+			return joinCodexPieces(newline, parts.before, parts.content.before, block, parts.content.after, parts.after), nil
+		}
+		if err := checkCodexAppend(text); err != nil {
+			return nil, err
+		}
+		return joinCodexPieces(newline, parts.before, parts.content.before, parts.content.after, parts.after, block), nil
+	}
+
+	if !parts.owned {
+		return original, nil
+	}
+	updated := joinCodexPieces(newline, parts.before, parts.content.before, parts.content.after, parts.after)
+	renumbered, err := renumberAfterRemoval(string(updated), isSource, parts.before+parts.content.before)
+	if err != nil {
+		return nil, fmt.Errorf("cannot update Codex hook state (%w); review the hook and its state in /hooks", err)
+	}
+	return []byte(renumbered), nil
+}
+
+// renumberAfterRemoval renumbers the [hooks.state] records of the hooks that
+// follow a removed [[hooks.PreToolUse]] element. preceding is the text of the
+// original file before that element, which says its position.
+func renumberAfterRemoval(updated string, isSource func(string) bool, preceding string) (string, error) {
+	segments, err := splitCodexSegments(preceding)
+	if err != nil {
+		return "", err
+	}
+	group := 0
+	for _, seg := range segments {
+		if seg.array && slices.Equal(seg.key, codexHooksArray) {
+			group++
+		}
+	}
+	return renumberCodexHookState(updated, isSource, group)
+}
+
+// resolveCodexPath selects the path used for reading and atomic replacement.
+// Windows normalizes ordinary paths before opening them. On Unix, resolving
+// links first preserves the filesystem meaning of link/.. components.
+func resolveCodexPath(path string) (string, error) {
+	target := path
+	if runtime.GOOS == "windows" && !strings.HasPrefix(path, "\\\\?\\") && !strings.HasPrefix(path, "\\??\\") {
+		var err error
+		target, err = filepath.Abs(path)
+		if err != nil {
+			return "", fmt.Errorf("resolve %s: %w", path, err)
+		}
+	}
+	resolved, err := resolveCodexPathAllowMissing(target, 0)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", path, err)
+	}
+	return resolved, nil
+}
+
+// EvalSymlinks requires the entire path to exist. Resolve missing components
+// from the nearest existing ancestor, following a dangling link so the first
+// install creates its destination.
+func resolveCodexPathAllowMissing(path string, links int) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return filepath.Abs(resolved)
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+
+	info, statErr := os.Lstat(path)
+	switch {
+	case statErr == nil && info.Mode()&os.ModeSymlink != 0:
+		if links >= 255 {
+			return "", fmt.Errorf("too many symbolic links")
+		}
+		destination, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(destination) {
+			dir, _ := filepath.Split(path)
+			destination = dir + destination
+		}
+		return resolveCodexPathAllowMissing(destination, links+1)
+	case statErr == nil:
+		return "", err
+	case !os.IsNotExist(statErr):
+		return "", statErr
+	}
+
+	dir, name := filepath.Split(path)
+	if name == "" {
+		trimmed := strings.TrimRightFunc(path, func(r rune) bool { return r == '/' || runtime.GOOS == "windows" && r == '\\' })
+		if trimmed == "" || trimmed == filepath.VolumeName(path) {
+			return "", err
+		}
+		return resolveCodexPathAllowMissing(trimmed, links)
+	}
+	if name == "." || name == ".." {
+		return "", err
+	}
+	if dir == "" {
+		dir = "."
+	}
+	parent, err := resolveCodexPathAllowMissing(dir, links)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, name), nil
+}
+
+// State keys may use a symlink to the config. Match them against the file
+// descriptor used to read the configuration, regardless of their spelling.
+func readCodexConfig(target string) ([]byte, func(string) bool, error) {
+	file, err := os.Open(target)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = file.Close() }()
+	read, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	original, err := io.ReadAll(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	isSource := func(path string) bool {
+		if !filepath.IsAbs(path) {
+			return false
+		}
+		info, err := os.Stat(path)
+		return err == nil && os.SameFile(read, info)
+	}
+	return original, isSource, nil
+}
+
+// codexLookalikes returns the hook commands in the managed block that are
+// shaped like a registration but were not recognized as one.
+func codexLookalikes(original []byte, programNames []string) []string {
+	parts, err := splitCodexConfig(string(original), programNames)
+	if err != nil {
+		return nil
+	}
+	return parts.content.lookalikes
+}
+
+// codexConfigParts is a config file split around the managed block.
+type codexConfigParts struct {
+	before, after string // outside the block
+	content       codexBlockContent
+	owned         bool // the block held a registration
+}
+
+func splitCodexConfig(body string, programNames []string) (codexConfigParts, error) {
+	start, inner, offset := -1, 0, 0
+	var value codexValue
+	for rawLine := range strings.SplitAfterSeq(body, "\n") {
+		lineStart := offset
+		offset += len(rawLine)
+		line := strings.TrimSpace(rawLine)
+		if !value.open() {
+			switch line {
+			case codexBlockStart:
+				if start >= 0 {
+					return codexConfigParts{}, fmt.Errorf("found a second %q before its closing marker", codexBlockStart)
+				}
+				start, inner = lineStart, offset
+			case codexBlockEnd:
+				if start >= 0 {
+					content, err := codexForeignContent(body[inner:lineStart], programNames)
+					if err != nil {
+						return codexConfigParts{}, fmt.Errorf("%w; fix the file by hand", err)
+					}
+					return codexConfigParts{
+						before:  body[:start],
+						after:   body[offset:],
+						content: content,
+						owned:   content.owned,
+					}, nil
+				}
+			}
+		}
+		if err := value.scan(line); err != nil {
+			return codexConfigParts{}, fmt.Errorf("cannot locate the managed block: %w", err)
+		}
+	}
 	if start >= 0 {
-		end := strings.Index(body[start:], codexBlockEnd)
-		if end < 0 {
-			return nil, fmt.Errorf("found %q without its closing %q; fix the file by hand", codexBlockStart, codexBlockEnd)
-		}
-		end += start + len(codexBlockEnd)
-		if end < len(body) && body[end] == '\n' {
-			end++
-		}
-		body = body[:start] + body[end:]
+		return codexConfigParts{}, fmt.Errorf("found %q without its closing %q; fix the file by hand", codexBlockStart, codexBlockEnd)
 	}
-	body = strings.TrimRight(body, "\n")
+	return codexConfigParts{before: body}, nil
+}
 
-	if !install {
-		if body == "" {
-			return nil, nil
-		}
-		return []byte(body + "\n"), nil
+// codexLineEnding returns the first line ending, defaulting to LF for a new
+// file. If a file already mixes line endings, its existing lines are kept.
+func codexLineEnding(text string) string {
+	if n := strings.IndexByte(text, '\n'); n > 0 && text[n-1] == '\r' {
+		return "\r\n"
 	}
+	return "\n"
+}
 
-	var b strings.Builder
-	if body != "" {
-		b.WriteString(body)
-		b.WriteString("\n\n")
+// joinCodexPieces joins the non-empty pieces with one blank line between them.
+func joinCodexPieces(newline string, pieces ...string) []byte {
+	var kept []string
+	for _, piece := range pieces {
+		if piece = strings.Trim(piece, "\r\n"); strings.TrimSpace(piece) != "" {
+			kept = append(kept, piece)
+		}
 	}
-	b.WriteString(codexBlockStart)
-	b.WriteString("\n[[hooks.PreToolUse]]\nmatcher = \"^(Bash|apply_patch)$\"\n\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = ")
-	b.WriteString(tomlString(command))
-	b.WriteString("\n")
-	b.WriteString(codexBlockEnd)
-	b.WriteString("\n")
-	return []byte(b.String()), nil
+	if len(kept) == 0 {
+		return nil
+	}
+	return []byte(strings.Join(kept, newline+newline) + newline)
+}
+
+func codexRegistrationBlock(command, newline string) string {
+	return strings.Join([]string{
+		codexBlockStart,
+		"[[hooks.PreToolUse]]",
+		"matcher = \"^(Bash|apply_patch)$\"",
+		"",
+		"[[hooks.PreToolUse.hooks]]",
+		"type = \"command\"",
+		"command = " + tomlString(command),
+		codexBlockEnd,
+	}, newline)
 }
 
 func tomlString(s string) string {

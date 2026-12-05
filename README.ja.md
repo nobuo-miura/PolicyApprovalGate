@@ -102,7 +102,7 @@ policygate init
 
 ```bash
 policygate install-hook --host claude   # ./.claude/settings.local.json
-policygate install-hook --host codex    # ~/.codex/config.toml
+policygate install-hook --host codex    # ~/.codex/config.toml（CODEX_HOMEがあればその下のconfig.toml）
 ```
 
 `install-hook`は実行中のバイナリの絶対パスを登録します。何度実行しても登録は重複せず、既存設定を保持したまま原子的に更新します。既存ファイルを変更する場合は、先にバックアップを作成します。
@@ -112,6 +112,8 @@ Claude Codeの既定の登録先は`.claude/settings.local.json`です。登録�
 ```bash
 policygate install-hook --host claude --user
 ```
+
+Codexの登録先は、環境変数`CODEX_HOME`が設定されていればその下の`config.toml`、なければ`~/.codex/config.toml`です。Codexと同じく、`CODEX_HOME`が存在するディレクトリでない場合はエラーになります。
 
 Codexでは、登録後に`/hooks`を実行し、表示された定義を確認してtrustしてください。未trustまたは変更後のhookは実行されません。
 
