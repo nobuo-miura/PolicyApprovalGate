@@ -271,7 +271,11 @@ POSIXシェルでは`mvdan.cc/sh`を使って構文を解析し、対応コマ�
 
 `deny`、`ask`、`allow`、`sensitive_paths`、`protected_paths`の照合は、すべてのOSで大文字小文字を区別しません。既定のmacOSやWindowsのように大文字小文字を区別しないファイルシステムで、`.ENV`や`RM`といった表記による回避を防ぐためです。
 
-Linuxなど大文字小文字を区別する環境では、別のファイルやプログラムを過剰に検出する可能性があります。プロジェクト内外の判定だけは、実行OSの既定のファイルシステム挙動に従います。
+Linuxなど大文字小文字を区別する環境では、別のファイルやプログラムを過剰に検出する可能性があります。
+
+プロジェクト内外の判定だけは扱いが異なり、プロジェクトのルートがあるファイルシステムを実際に調べて決めます。ルートの最後の要素の大文字と小文字を入れ替えた名前が同じディレクトリを指せば、大文字小文字を区別せずに比較します。存在しなければ区別して比較します。大文字小文字を区別するファイルシステムでこれを無視すると、`/Users/u/Project`に対して`/Users/u/project`のような別のディレクトリまでプロジェクト内として扱ってしまうためです。OSだけでは判断できない場合（macOSの大文字小文字を区別するボリューム、Linuxのcasefoldディレクトリやネットワーク共有など）にも対応できます。
+
+ルートにアクセスできない場合や、最後の要素に英字がない場合（`/srv/2024`など）は調べられないため、OSの既定に従います。macOSとWindowsでは区別せず、それ以外では区別します。
 
 ## WindowsとPowerShell
 
@@ -311,6 +315,46 @@ parse_error:
 ```
 
 この場合も、テキストルールと、PowerShellのトークン解析で抽出できたパスに対するポリシーは引き続き適用されます。
+
+### Windowsのパス表記
+
+パスポリシーは`/`区切りのパスに対して照合します。PowerShellのコマンドから抽出したパスは、照合の前に次のように正規化します。この正規化は、PolicyApprovalGateを実行しているOSに関係なく行います。
+
+- `\`を`/`に置き換えます
+- `$env:USERPROFILE`、`$HOME`、`%USERPROFILE%`、`%HOMEPATH%`で始まるパスは、ホームディレクトリ（`~`）以下のパスとして扱います
+- `\\?\C:\...`や`\\?\UNC\server\share\...`のような拡張長パスの接頭辞を取り除きます
+- `C:.env`のようなドライブ相対パスは、ドライブごとのカレントディレクトリが分からないため不定なパスとして扱います。`C:`の後ろの名前は`sensitive_paths`などと照合します
+
+プロジェクト内外の判定では、パスの解決に実行OSの規則を使います。たとえば、正規化後の`C:/temp/note.txt`はWindowsでは絶対パスとして扱いますが、macOSやLinuxではカレントディレクトリからの相対パスとして扱います。`\\server\share\...`のようなUNCパスは、正規化後に`//`で始まるため、どのOSでも絶対パスとして扱います。
+
+Win32はファイルを開く前に名前の末尾のドットと空白を取り除き、`名前:ストリーム名`を同じファイルの代替データストリーム（ADS）として扱います。そのため、`.env.`、`.env `、`.env:hidden`はいずれも`.env`として照合します。PowerShellから抽出したパスには常にこの処理を行います。POSIXシェルのコマンドやClaude CodeのRead / Write / Editに含まれるパスには、PolicyApprovalGateがWindows上で動いている場合だけ行います。
+
+### PowerShell向けの組み込みdenyルール
+
+組み込みの`deny`には、PowerShellとcmd.exe向けのルールがあります。Codex on WindowsはPowerShellのコマンドも`Bash`として送るため、これらのルールは方言やOSに関係なくすべてのコマンドに適用します。たとえば、POSIXシェルの`rmdir ~`も拒否されます。
+
+取り消しが難しい操作や、システムの安全性に影響する操作を中心に、次のようなコマンドを拒否します。
+
+| 対象 | 例 |
+| --- | --- |
+| ドライブのルートやユーザープロファイルの削除 | `Remove-Item C:\`、`rm $env:USERPROFILE`、`Remove-Item ~`、`rd /s C:\` |
+| ディスクの初期化やパーティションの変更 | `Format-Volume`、`Clear-Disk`、`Initialize-Disk`、`diskpart` |
+| 電源操作 | `Stop-Computer`、`Restart-Computer` |
+| ダウンロードした内容の直接実行 | `iwr ... \| iex`、`irm ... \| Invoke-Expression` |
+| シャドウコピーやバックアップカタログの削除 | `vssadmin delete ...`、`wbadmin delete ...` |
+| ブート構成の変更 | `bcdedit` |
+| 実行ポリシーの無効化 | `Set-ExecutionPolicy Bypass`、`Set-ExecutionPolicy Unrestricted` |
+| Microsoft Defenderの設定変更 | `Set-MpPreference`、`Add-MpPreference`、`Remove-MpPreference` |
+| レジストリの強制削除やハイブのルートの削除 | `reg delete HKLM\... /f`、`Remove-Item HKCU:\` |
+| ドライブ全体の所有権の取得や再帰的なフルコントロールの付与 | `takeown /f C:\ /r`、`icacls .\build /grant Everyone:F /T` |
+| エンコードされたコマンド | `powershell -EncodedCommand ...`（`-e`、`-ec`、`-enc`も含む） |
+| インタプリタ経由でのPolicyApprovalGateやhook設定へのアクセス | `powershell`、`pwsh`、`cmd`のコマンドラインに`.policygate`や`.claude\settings.json`などを含むもの |
+
+- 削除のルールは、`-Recurse`の有無に関係なく、対象がドライブのルートかユーザープロファイルであれば拒否します。PowerShellはパラメータ名を省略して書けるため（`-Recurse`は`-r`でも通ります）、スイッチの有無では判定しません。
+- Defenderの設定変更は、どの設定を変えるかに関係なく拒否します。`Set-MpPreference`のパラメータは多く、省略形も使えるため、危険なものだけを列挙できないからです。
+- エンコードされたコマンドは中身を解析できないため、常に拒否します。
+- `.env`やSSH鍵などの機微ファイルは、denyルールではなく、抽出したパスに対する`sensitive_paths`で保護します。
+- これらは書き方を照合するルールです。変数や文字列の連結で組み立てたコマンドは検出できない場合があります。
 
 ## 監査ログ
 

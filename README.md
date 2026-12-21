@@ -271,7 +271,11 @@ Paths that depend on unresolved variables, `cd -`, or similar runtime state are 
 
 Rule matching for `deny`, `ask`, `allow`, `sensitive_paths`, and `protected_paths` ignores case on every platform. This prevents spellings such as `.ENV` or `RM` from bypassing rules on the default macOS and Windows filesystems.
 
-On a genuinely case-sensitive filesystem, this can over-match a distinct file or program whose name differs only by case. Project containment is the exception: it follows the running platform's default filesystem behavior.
+On a genuinely case-sensitive filesystem, this can over-match a distinct file or program whose name differs only by case.
+
+Project containment is handled differently: it is decided by probing the filesystem that holds the project root. If the root's last element with its letter case inverted refers to the same directory, paths are compared without regard to case; if that name does not exist, case is significant. Ignoring case where it matters would put a separate directory, such as `/Users/u/project` next to `/Users/u/Project`, inside the project. Probing also covers cases the OS alone cannot answer, such as a case-sensitive volume on macOS, or an ext4 casefold directory or network share on Linux.
+
+When the root cannot be accessed, or its last element contains no letters (for example `/srv/2024`), the probe cannot decide, and the platform default applies: case-insensitive on macOS and Windows, case-sensitive elsewhere.
 
 ## Windows and PowerShell
 
@@ -311,6 +315,46 @@ parse_error:
 ```
 
 Text rules and path policies for paths that the PowerShell tokenizer can recover still apply with this setting.
+
+### Windows path spellings
+
+Path policies match against `/`-separated paths. Paths recovered from PowerShell commands are normalized before matching, whatever OS PolicyApprovalGate runs on:
+
+- `\` is replaced with `/`
+- A path starting with `$env:USERPROFILE`, `$HOME`, `%USERPROFILE%`, or `%HOMEPATH%` is treated as a path under the home directory (`~`)
+- Extended-length prefixes such as `\\?\C:\...` and `\\?\UNC\server\share\...` are removed
+- A drive-relative path such as `C:.env` is treated as indeterminate, because the per-drive working directory is unknown. The name after `C:` is still matched against `sensitive_paths` and the other path rules
+
+When checking whether a path is inside the project, PolicyApprovalGate resolves it using the host OS's path rules. For example, the normalized path `C:/temp/note.txt` is absolute on Windows but relative to the working directory on macOS and Linux. UNC paths such as `\\server\share\...` start with `//` after normalization and are treated as absolute on all platforms.
+
+Before opening a file, Win32 drops trailing dots and spaces from a name and treats `name:stream` as an alternate data stream (ADS) of the same file. `.env.`, `.env `, and `.env:hidden` are therefore all matched as `.env`. This always applies to paths recovered from PowerShell. For POSIX shell commands and the paths in Claude Code's Read, Write, and Edit tools, it applies only when PolicyApprovalGate runs on Windows.
+
+### Built-in deny rules for PowerShell
+
+The built-in `deny` list includes rules for PowerShell and cmd.exe. Because Codex on Windows sends PowerShell commands as `Bash`, these rules apply to every command regardless of dialect or OS. For example, these rules also deny `rmdir ~` in a POSIX shell.
+
+The rules focus on operations that are hard to undo or affect system security. Examples include the following commands.
+
+| Target | Examples |
+| --- | --- |
+| Deleting a drive root or the user profile | `Remove-Item C:\`, `rm $env:USERPROFILE`, `Remove-Item ~`, `rd /s C:\` |
+| Formatting or repartitioning a disk | `Format-Volume`, `Clear-Disk`, `Initialize-Disk`, `diskpart` |
+| Power state changes | `Stop-Computer`, `Restart-Computer` |
+| Running downloaded content directly | `iwr ... \| iex`, `irm ... \| Invoke-Expression` |
+| Deleting shadow copies or backup catalogs | `vssadmin delete ...`, `wbadmin delete ...` |
+| Changing the boot configuration | `bcdedit` |
+| Disabling the execution policy | `Set-ExecutionPolicy Bypass`, `Set-ExecutionPolicy Unrestricted` |
+| Reconfiguring Microsoft Defender | `Set-MpPreference`, `Add-MpPreference`, `Remove-MpPreference` |
+| Forced registry deletion or deleting a hive root | `reg delete HKLM\... /f`, `Remove-Item HKCU:\` |
+| Taking ownership of an entire drive or granting full control recursively | `takeown /f C:\ /r`, `icacls .\build /grant Everyone:F /T` |
+| Encoded commands | `powershell -EncodedCommand ...` (including `-e`, `-ec`, and `-enc`) |
+| Accessing PolicyApprovalGate or hook configuration through an interpreter | A `powershell`, `pwsh`, or `cmd` command line that contains `.policygate`, `.claude\settings.json`, or a similar path |
+
+- The delete rules deny a drive root or the user profile as the target, with or without `-Recurse`. PowerShell accepts abbreviated parameter names (`-Recurse` also works as `-r`), so the rules do not depend on the switch.
+- Defender changes are denied whichever setting they touch. `Set-MpPreference` has many parameters that can be abbreviated, so listing only the dangerous ones is not possible.
+- Encoded commands cannot be analyzed, so they are always denied.
+- Sensitive files such as `.env` and SSH keys are protected by `sensitive_paths` on the recovered paths, not by deny rules.
+- These rules match how a command is written. A command assembled from variables or string concatenation may not be detected.
 
 ## Audit log
 
